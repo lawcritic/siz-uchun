@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Siz uchun</title>
+<meta name="claude:search" content="Siz uchun: konvert ochiladigan sovg'a sahifasi. Konvertni bosganda Malikabonu ismi chiqadi, keyin kichik kod belgilaridan pushti atirgullar chiziladi. Animated envelope greeting card with code-art roses.">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#050103;overflow:hidden;color:#ffe3ec;font-family:Georgia,'Times New Roman',serif;touch-action:manipulation}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;background:radial-gradient(circle at 50% 45%,#3a0f22,#050103 70%);z-index:5;transition:opacity 1s}
+#env{position:relative;width:min(82vw,340px);aspect-ratio:3/2;border:0;background:none;cursor:pointer;font:inherit;color:inherit;animation:float 3s ease-in-out infinite;perspective:900px}
+@keyframes float{50%{transform:translateY(-9px)}}
+.part{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.back{filter:drop-shadow(0 12px 30px #e0457a66)}
+.card{z-index:2;transition:transform 1s cubic-bezier(.3,1.3,.5,1) .6s}
+.front{z-index:3}
+.flap{z-index:3;transform-origin:50% 0;transition:transform .7s,z-index 0s .35s}
+.seal{z-index:4;transition:opacity .3s}
+.label{z-index:4}
+.open .flap{transform:rotateX(180deg);z-index:1}
+.open .card{transform:translateY(-72%)}
+.open .seal{opacity:0}
+.open{animation:none!important}
+#hint{font-size:15px;opacity:.7}
+</style>
+<div id="intro">
+  <button id="env" aria-label="Siz uchun konvertni ochish">
+    <canvas class="part back"></canvas>
+    <canvas class="part card"></canvas>
+    <canvas class="part front"></canvas>
+    <canvas class="part flap"></canvas>
+    <canvas class="part seal"></canvas>
+    <canvas class="part label"></canvas>
+  </button>
+  <div id="hint">Konvertni bosing</div>
+</div>
+
+<style>
+#scene{position:fixed;inset:0;width:100%;height:100%}
+#name{position:fixed;left:0;right:0;margin:auto;top:calc(env(safe-area-inset-top) + 8px);width:300px;height:60px;filter:drop-shadow(0 0 8px #ff4f8b);opacity:0;transition:opacity 2s;pointer-events:none}
+#code{position:fixed;left:14px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 6px);height:22%;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;font:9px/1.45 Menlo,Consolas,monospace;color:#c9aab6;white-space:pre-wrap;word-break:break-all;opacity:0;transition:opacity 1s;-webkit-mask-image:linear-gradient(transparent,#000 40%);mask-image:linear-gradient(transparent,#000 40%)}
+.show{opacity:1!important}
+</style>
+<canvas id="scene"></canvas>
+<canvas id="name" role="img" aria-label="Malikabonu"></canvas>
+<div id="code"></div>
+
+<script>
+const canvas = document.getElementById('scene'), ctx = canvas.getContext('2d');
+const layer = document.createElement('canvas'), art = layer.getContext('2d');
+const W = 390, H = 556;                       // rasm o'lchami
+const CHARS = '{}[]()<>=+-*/;:#01&|!?$%';
+let seed = 7;
+const rnd = (a = 0, b = 1) => a + (b - a) * ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const pick = () => CHARS[Math.floor(rnd(0, CHARS.length))];
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * Math.max(0, Math.min(1, t))));
+const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+let jobs = [];                                // chizish navbati
+function glyph(x, y, color, size = 5.4, alpha = 1) {
+  const ch = pick();
+  jobs.push(() => {
+    art.font = `bold ${size}px Menlo, Consolas, monospace`;
+    art.fillStyle = rgb(color, alpha);
+    art.fillText(ch, x, y);
+  });
+}
+
+// Poya: egri chiziq bo'ylab kodlar
+function bezier(p, t) {
+  const u = 1 - t;
+  return [0, 1].map(i => u*u*u*p[0][i] + 3*u*u*t*p[1][i] + 3*u*t*t*p[2][i] + t*t*t*p[3][i]);
+}
+function stem(p) {
+  for (let i = 0; i < 420; i++) {
+    const [x, y] = bezier(p, i / 420);
+    glyph(x + rnd(-3, 3), y, mix([92, 40, 45], [190, 105, 125], rnd()), 5);
+  }
+}
+
+// Barg
+function leaf(x, y, angle, len) {
+  for (let i = 0; i < 380; i++) {
+    const s = i / 380, v = rnd(-1, 1);
+    const w = Math.sin(Math.PI * s) * len * 0.2 * v, d = s * len;
+    glyph(x + Math.cos(angle)*d - Math.sin(angle)*w, y + Math.sin(angle)*d + Math.cos(angle)*w,
+          mix([26, 62, 42], [88, 140, 96], Math.abs(v) < 0.1 ? 1 : rnd(0, .7)), 5);
+  }
+}
+
+// Bitta gulbarg
+function petal(cx, cy, R, angle, spread, depth) {
+  const wave = rnd(0, 6);
+  const point = (s, v) => {
+    const width = spread * Math.pow(Math.sin(Math.PI * Math.min(.96, .12 + s * .78)), .45);
+    const ruffle = 1 - .17 * v * v * v * v + .03 * Math.sin(v * 7 + wave) * s;
+    const a = angle + v * width, r = R * s * ruffle;
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * .84 - depth * R * .09];
+  };
+  const base = mix([120, 18, 58], [196, 66, 88], depth);
+  const body = mix([224, 82, 128], [246, 140, 126], depth);
+  const edge = mix([255, 188, 210], [255, 226, 200], depth);
+
+  jobs.push(() => {                           // yumshoq soya
+    art.beginPath();
+    art.moveTo(...point(0, 0));
+    for (let v = -1; v <= 1.001; v += .1) art.lineTo(...point(1, v));
+    art.closePath();
+    art.fillStyle = rgb(mix(base, body, .25), .88);
+    art.shadowColor = "rgba(40,0,15,.9)"; art.shadowBlur = 10 * k * dpr;
+    art.fill();
+    art.shadowBlur = 0;
+  });
+  const count = Math.round(R * spread * 2.4);
+  for (let i = 0; i < count; i++) {
+    const s = Math.sqrt(rnd(.04, 1)), v = rnd(-1, 1);
+    const color = s < .6 ? mix(base, body, s / .6) : mix(body, edge, (s - .6) / .5);
+    glyph(...point(s, v), color, 5.2, .95);
+  }
+  for (let v = -1; v <= 1; v += 4.2 / (R * spread)) glyph(...point(1, v), mix(edge, [255, 255, 255], .25), 6);
+}
+
+// Gul: tashqaridan ichkariga qatlamlar
+function rose(cx, cy, R) {
+  const layers = 6;
+  for (let l = 0; l < layers; l++) {
+    const depth = l / (layers - 1), n = l < 3 ? 5 : 4, turn = rnd(0, 6.28);
+    for (let k = 0; k < n; k++)
+      petal(cx, cy, R * (1 - depth * .74), turn + k * 6.283 / n, 3.55 / n, depth);
+  }
+  for (let i = 0; i < 90; i++) {
+    const a = i * .33, r = i / 90 * R * .2;
+    glyph(cx + Math.cos(a) * r, cy - R * .09 + Math.sin(a) * r * .8,
+          mix([255, 214, 150], [240, 110, 130], i / 90), 5.4);
+  }
+}
+
+// Gul atrofidagi nozik tolalar
+function threads(cx, cy, R) {
+  for (let t = 0; t < 9; t++) {
+    let a = rnd(0, 6.28), x = cx + Math.cos(a) * R * .92, y = cy + Math.sin(a) * R * .78;
+    let dir = a + 1.2;
+    const curl = rnd(.025, .09) * (rnd() < .5 ? -1 : 1);
+    for (let i = 0; i < 55; i++) {
+      dir += curl * (i / 25);
+      x += Math.cos(dir) * 2; y += Math.sin(dir) * 2;
+      glyph(x, y, [255, 196, 218], 4.2, .75 * (1 - i / 60));
+    }
+  }
+}
+
+function compose() {
+  jobs = []; seed = 7;
+  const flowers = [[248, 108, 86], [130, 222, 89], [250, 318, 94]];
+  stem([[182, 540], [200, 420], [225, 250], [248, 115]]);
+  stem([[176, 540], [178, 440], [150, 320], [130, 225]]);
+  stem([[188, 540], [198, 470], [225, 400], [250, 320]]);
+  leaf(181, 475, -2.65, 92);
+  leaf(193, 482, -.5, 98);
+  leaf(186, 430, -2.2, 62);
+  flowers.forEach(f => rose(...f));
+  flowers.forEach(f => threads(...f));
+}
+
+let k = 1, ox = 0, oy = 0, dpr = 1, done = 0, start = 0, sparks = [];
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
+  k = Math.min(innerWidth / W, innerHeight * .68 / H);
+  ox = (innerWidth - W * k) / 2; oy = innerHeight * .08;
+  layer.width = W * k * dpr; layer.height = H * k * dpr;
+  art.setTransform(k * dpr, 0, 0, k * dpr, 0, 16 * k * dpr);
+  art.textAlign = 'center'; art.textBaseline = 'middle';
+  compose(); done = 0;
+}
+
+function frame(now) {
+  if (!start) start = now;
+  const t = (now - start) / 1000;
+  const goal = Math.floor(jobs.length * Math.min(1, t / 9));
+  while (done < goal) jobs[done++]();
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  const glow = ctx.createRadialGradient(innerWidth/2, oy + 220*k, 0, innerWidth/2, oy + 220*k, 240*k);
+  glow.addColorStop(0, `rgba(210,50,110,${.22 * Math.min(1, t/6) + .03 * Math.sin(t*1.7)})`);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, innerWidth, innerHeight);
+
+  ctx.save();                                 // shamolda ohista tebranish
+  ctx.translate(ox + W*k/2, oy + H*k);
+  ctx.rotate(Math.sin(t * .9) * .014);
+  ctx.drawImage(layer, -W*k/2, -H*k, W*k, H*k);
+  ctx.restore();
+
+  if (t > 3 && sparks.length < 45 && Math.random() < .25)
+    sparks.push({x: ox + Math.random()*W*k, y: oy + Math.random()*430*k, life: 0});
+  sparks = sparks.filter(s => (s.life += .012) < 1);
+  ctx.fillStyle = '#ffe9f1';
+  for (const s of sparks) {
+    ctx.globalAlpha = Math.sin(Math.PI * s.life);
+    ctx.font = `${7 + 5 * ctx.globalAlpha}px Georgia`;
+    ctx.fillText('✦', s.x, s.y - s.life * 14);
+  }
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+
+// Pastda yozilib boradigan kod
+function typeCode() {
+  const box = document.getElementById('code');
+  const src = [rose, petal, threads, leaf, stem].join('\n\n').replace(/\/\/.*$/gm, '');
+  let i = 0;
+  box.classList.add('show');
+  setInterval(() => {
+    i = (i + 4) % src.length;
+    box.textContent = src.slice(Math.max(0, i - 900), i) + '▌';
+  }, 40);
+}
+
+
+// Istalgan shaklni kod belgilaridan yasash
+function codeShape(cv, w, h, draw, color, back = .45, step = 4.2) {
+  const d = Math.min(window.devicePixelRatio || 1, 3);
+  const make = c => { c.width = w * d; c.height = h * d; const g = c.getContext('2d'); g.scale(d, d); return g; };
+  const g = make(cv), codes = document.createElement('canvas'), cg = make(codes);
+  cg.font = `bold ${step * 1.35}px Menlo, Consolas, monospace`;
+  cg.textAlign = 'center'; cg.textBaseline = 'middle';
+  for (let y = step / 2; y < h; y += step)
+    for (let x = step / 2; x < w; x += step * .82) {
+      cg.fillStyle = rgb(mix(color, [255, 255, 255], Math.random() * .3));
+      cg.fillText(CHARS[Math.floor(Math.random() * CHARS.length)], x, y);
+    }
+  cg.globalCompositeOperation = 'destination-in';
+  cg.setTransform(1, 0, 0, 1, 0, 0);
+  const mask = document.createElement('canvas'), mg = make(mask);
+  draw(mg);
+  cg.drawImage(mask, 0, 0);
+  g.globalAlpha = back; draw(g);
+  g.globalAlpha = 1; g.drawImage(codes, 0, 0, w, h);
+}
+const poly = (pts, fill, line) => g => {
+  g.beginPath(); pts.forEach(p => g.lineTo(...p)); g.closePath();
+  g.fillStyle = fill; g.fill();
+  if (line) { g.strokeStyle = line; g.lineWidth = 3; g.stroke(); }
+};
+const word = (text, x, y, size, color) => g => {
+  g.font = `italic bold ${size}px 'Snell Roundhand', 'Dancing Script', Georgia, serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color;
+  g.fillText(text, x, y);
+};
+
+function buildEnvelope() {
+  const box = document.getElementById('env'), w = box.clientWidth, h = box.clientHeight;
+  const part = n => box.querySelector('.' + n);
+  const all = [[0, 0], [w, 0], [w, h], [0, h]];
+  codeShape(part('back'), w, h, poly(all, '#4a0f27'), [200, 75, 120], 1);
+
+  // xat: och rangli kodlar ustida to'q kodli ism
+  const card = part('card');
+  const cw = w * .88, cx = w * .06, cy = h * .08;
+  codeShape(card, w, h, poly([[cx, cy], [cx + cw, cy], [cx + cw, cy + h * .8], [cx, cy + h * .8]], '#fff0f4'), [232, 165, 190], .97);
+  const name = document.createElement('canvas');
+  codeShape(name, w, h, word('Malikabonu', w / 2, h * .34, w * .15, '#a3184c'), [150, 10, 65], .6, 2.8);
+  card.getContext('2d').drawImage(name, 0, 0, w, h);
+
+  codeShape(part('front'), w, h, poly([[0, 0], [w / 2, h * .55], [w, 0], [w, h], [0, h]], '#7c2145', '#ffd3e2'), [255, 135, 175], 1);
+  codeShape(part('flap'), w, h, poly([[0, 0], [w, 0], [w / 2, h * .58]], '#96305a', '#ffe1ec'), [255, 160, 195], 1);
+  codeShape(part('seal'), w, h, g => { g.beginPath(); g.arc(w / 2, h / 2, 28, 0, 7); g.fillStyle = '#7a1238'; g.fill(); }, [225, 75, 125], .8, 3.4);
+  const heart = document.createElement('canvas');
+  codeShape(heart, w, h, word('♥', w / 2, h / 2, 34, '#fff'), [255, 235, 242], .7, 2.6);
+  part('seal').getContext('2d').drawImage(heart, 0, 0, w, h);
+  codeShape(part('label'), w, h, word('Siz uchun', w / 2, h * .82, w * .13, '#fff'), [255, 255, 255], .55, 2.6);
+  codeShape(document.getElementById('name'), 300, 60, word('Malikabonu', 150, 32, 46, '#ffb3cd'), [255, 225, 236], .45, 2.8);
+}
+buildEnvelope();
+
+const intro = document.getElementById('intro'), env = document.getElementById('env');
+env.addEventListener('click', () => {
+  if (env.classList.contains('open')) return;
+  env.classList.add('open');
+  document.getElementById('hint').textContent = '';
+  setTimeout(() => intro.style.opacity = 0, 3200);
+  setTimeout(() => {
+    intro.remove();
+    resize();
+    addEventListener('resize', () => { const w = layer.width; resize(); if (w) start = performance.now() - 9000; });
+    requestAnimationFrame(frame);
+    document.getElementById('name').classList.add('show');
+    typeCode();
+  }, 4200);
+});
+</script>
+</body>
+</html>
