@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Lolazor</title>
+<meta name="claude:search" content="Jonli manzara: orqadan ko'rinayotgan qiz argimchoqda uchadi, lolazor tebranadi, daraxtdan barglar to'kiladi, tog'lar ortida quyosh botadi. Realistic animated sunset with a girl on a swing seen from behind, tulips and mountains, with a code-glyph texture.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#241a44}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Lolazor tepalikda argimchoqda uchayotgan qiz, orqadan ko'rinish"></canvas>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 390, H = 844, TAU = Math.PI * 2;
+const F = 520, HOR = 430, SUNX = 132, SUNY = 352;   // perspektiva va quyosh
+let seed = 11;
+const rnd = (a = 0, b = 1) => a + (b - a) * ((seed = (seed * 48271) % 2147483647) / 2147483647);
+const CH = '{}[]()<>=+-*/;:#01&|!?$%';
+let K = 1, S = 1, ox = 0, oy = 0;
+
+const project = (x, y, z) => [W / 2 + F * x / z, HOR - F * y / z, F / z];
+const canvas = (w, h, k = K) => {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * k); c.height = Math.ceil(h * k);
+  const g = c.getContext('2d'); g.scale(k, k);
+  return [c, g];
+};
+const lin = (g, x0, y0, x1, y1, stops) => {
+  const v = g.createLinearGradient(x0, y0, x1, y1);
+  stops.forEach(([p, c]) => v.addColorStop(p, c));
+  return v;
+};
+function glow(g, x, y, r, inner, outer = 'rgba(0,0,0,0)', ry = r) {
+  g.save(); g.translate(x, y); g.scale(1, ry / r);
+  const v = g.createRadialGradient(0, 0, 0, 0, 0, r);
+  v.addColorStop(0, inner); v.addColorStop(1, outer);
+  g.fillStyle = v; g.fillRect(-r, -r, 2 * r, 2 * r); g.restore();
+}
+function path(g, d, fill) {          // d: [x,y] yoki [cx1,cy1,cx2,cy2,x,y]
+  g.beginPath(); g.moveTo(...d[0]);
+  for (const p of d.slice(1)) p.length === 2 ? g.lineTo(...p) : g.bezierCurveTo(...p);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+}
+
+// Rasmni kod belgilaridan qayta yig'ish: har bir belgi o'z joyining rangini oladi
+const masks = {};
+function glyphMask(w, h, px) {
+  const key = w + 'x' + h + ':' + px.toFixed(1);
+  if (masks[key]) return masks[key];
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.font = `bold ${px * 1.32}px Menlo, Consolas, monospace`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let y = px / 2; y < h; y += px)
+    for (let x = px / 2; x < w; x += px * .8) g.fillText(CH[rnd(0, CH.length) | 0], x, y);
+  return masks[key] = c;
+}
+function codify(c, step, k = K, dim = .5, light = .8) {
+  const w = c.width, h = c.height;
+  const codes = document.createElement('canvas'); codes.width = w; codes.height = h;
+  const cg = codes.getContext('2d');
+  cg.drawImage(glyphMask(w, h, step * k), 0, 0);
+  cg.globalCompositeOperation = 'source-in'; cg.drawImage(c, 0, 0);
+  const g = c.getContext('2d');
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = `rgba(14,6,30,${dim * .45})`; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = .68; g.drawImage(codes, 0, 0);
+  g.globalCompositeOperation = 'lighter'; g.globalAlpha = light * .45; g.drawImage(codes, 0, 0);
+  g.restore();
+  return c;
+}
+
+function ridge(y0, y1, rough, peaks) {
+  let pts = peaks || [[0, y0], [W, y1]];
+  for (let n = 0; n < 6; n++, rough *= .55) {
+    const next = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      next.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + rnd(-rough, rough)], b);
+    }
+    pts = next;
+  }
+  return pts;
+}
+
+function mountain(g, pts, top, bottom, light, snow) {
+  const minY = Math.min(...pts.map(p => p[1]));
+  g.save();
+  path(g, [...pts, [W, 560], [0, 560]], lin(g, 0, minY, 0, 520, [[0, top], [1, bottom]]));
+  g.clip();
+  for (let i = 2; i < pts.length - 2; i += 2) {      // qirra va jarliklar
+    const [x, y] = pts[i], facing = (pts[i + 2][1] > pts[i - 2][1]) === (x > SUNX);
+    const len = rnd(20, 75), dx = rnd(-22, 22);
+    path(g, [[x, y], [x + dx, y + len], [x + dx * .2 + (x > SUNX ? 14 : -14), y + len * .8], [x + (x > SUNX ? 5 : -5), y + 3]],
+         facing ? 'rgba(30,14,60,.2)' : light);
+    if (snow && y < minY + 55) {
+      path(g, [[x - 7, y + 4], [x, y - 1], [x + 7, y + 4], [x + dx * .4, y + rnd(14, 34)], [x - 1, y + 10]], snow);
+    }
+  }
+  g.restore();
+}
+
+function cloud(g, x, y, w, h) {
+  for (let i = 0; i < 70; i++) {
+    const dx = rnd(-1, 1), px = x + dx * w, py = y + rnd(-h, h) * (1 - Math.abs(dx) * .7), r = rnd(8, 24);
+    glow(g, px, py, r, 'rgba(104,62,128,.26)', 'rgba(104,62,128,0)', r * .45);
+    glow(g, px, py + r * .24, r * .9, 'rgba(255,150,105,.3)', 'rgba(255,120,120,0)', r * .24);
+  }
+}
+
+function skyLayer() {
+  const [c, g] = canvas(W, H);
+  g.fillStyle = lin(g, 0, 0, 0, 480, [[0, '#1c2458'], [.28, '#3f3f86'], [.5, '#8e5f9c'], [.66, '#e07a7c'], [.8, '#ffab63'], [1, '#ffd98e']]);
+  g.fillRect(0, 0, W, H);
+  cloud(g, 80, 108, 130, 16); cloud(g, 290, 170, 130, 22); cloud(g, 70, 232, 105, 13);
+  cloud(g, 275, 285, 140, 10); cloud(g, 60, 300, 80, 8);
+  glow(g, SUNX, SUNY, 210, 'rgba(255,190,100,.75)', 'rgba(255,120,90,0)');
+  glow(g, SUNX, SUNY, 46, 'rgba(255,248,215,1)', 'rgba(255,200,110,0)');
+  g.fillStyle = '#fff6d6'; g.beginPath(); g.arc(SUNX, SUNY, 19, 0, TAU); g.fill();
+  codify(c, 6.2, K, .3, .42);
+  return c;
+}
+
+function landLayer() {
+  const [c, g] = canvas(W, H);
+  const far = ridge(0, 0, 14, [[0, 345], [55, 298], [95, 352], [135, 392], [185, 345], [245, 262], [300, 335], [345, 305], [390, 330]]);
+  mountain(g, far, '#8a6a9e', '#d99398', 'rgba(255,170,150,.34)', 'rgba(255,214,212,.85)');
+  mountain(g, ridge(0, 0, 12, [[0, 368], [65, 392], [125, 425], [190, 400], [260, 372], [320, 398], [390, 358]]), '#594a7e', '#aa718d', 'rgba(255,146,128,.24)');
+  for (let i = 0; i < 26; i++) glow(g, rnd(0, W), rnd(428, 452), rnd(45, 90), 'rgba(255,190,170,.2)', 'rgba(255,190,170,0)', rnd(7, 13));
+  const hills = ridge(0, 0, 8, [[0, 425], [90, 450], [200, 442], [300, 456], [390, 428]]);
+  mountain(g, hills, '#39325a', '#4e4a50', 'rgba(255,150,100,.1)');
+  for (let i = 0; i < 260; i++) {                   // uzoqdagi archalar
+    const x = rnd(0, W), y = rnd(442, 468), h = rnd(5, 13);
+    path(g, [[x, y - h], [x + h * .28, y], [x - h * .28, y]], '#282a45');
+  }
+  // tepalik
+  path(g, [[0, 470], [70, 454, 150, 462, 215, 458], [285, 452, 345, 442, 390, 448], [390, H], [0, H]],
+       lin(g, 0, 450, 0, H, [[0, '#8d8a3e'], [.12, '#587033'], [.5, '#2b4a2a'], [1, '#0f2119']]));
+  glow(g, SUNX, 470, 200, 'rgba(255,190,90,.35)', 'rgba(255,190,90,0)', 60);
+  for (let i = 0; i < 4200; i++) {                  // maysalar
+    const z = 2 + 12 * Math.pow(rnd(), 1.7);
+    const [x, y, s] = project(rnd(-.45, .45) * z, -1.6, z);
+    if (y < 462) continue;
+    const h = s * rnd(.08, .26);
+    g.strokeStyle = ['#7f9a43', '#4f7a34', '#b59a48', '#2f5a2c'][i % 4];
+    g.lineWidth = Math.max(.5, s * .008);
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x, y - h * .7, x + rnd(-.5, .5) * h, y - h); g.stroke();
+  }
+  codify(c, 5, K, .4, .32);
+  return c;
+}
+
+// Lola: g'uncha, poya, barglar — tomirlari va shudringi bilan
+function tulipSprite([dark, mid, light], open, k) {
+  const [c, g] = canvas(80, 180, k);
+  g.lineCap = 'round';
+  const curve = (p, color, w) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(p[0], p[1]); g.bezierCurveTo(p[2], p[3], p[4], p[5], p[6], p[7]); g.stroke(); };
+  // barglar: ikki yuzi, o'rta tomiri va yon tomirlari
+  const leaf = (tip, c1, c2, c3, c4, base) => {
+    path(g, [base, [...c1, ...c2, ...tip], [...c3, ...c4, ...base]], lin(g, tip[0], tip[1], base[0], base[1], [[0, '#b6d66a'], [.45, '#4f9140'], [1, '#1d4a2c']]));
+    for (let i = -2; i <= 2; i++) {
+      const mx = (c1[0] + c3[0]) / 2 + i * 2.6, my = (c1[1] + c4[1]) / 2;
+      curve([base[0], base[1], mx, my + 28, mx, my - 6, tip[0], tip[1]], i ? 'rgba(200,235,140,.4)' : '#d5ee8c', i ? .7 : 1.6);
+    }
+  };
+  leaf([7, 72], [2, 116], [12, 156], [34, 134], [24, 104], [38, 178]);
+  leaf([73, 92], [80, 130], [62, 164], [46, 146], [58, 120], [42, 178]);
+  leaf([22, 112], [20, 140], [28, 164], [42, 156], [36, 134], [40, 180]);
+  // poya
+  curve([40, 180, 35, 140, 36, 96, 40, 58], '#2c6331', 6.5);
+  curve([38.6, 180, 33.6, 140, 34.6, 96, 38.8, 58], '#a9d062', 2);
+  path(g, [[35, 62], [36, 55, 44, 55, 45, 62], [43, 68, 37, 68, 35, 62]], '#5c9440');
+  // gulbarglar
+  const petal = (d, a, b) => path(g, d, lin(g, 0, 6, 0, 64, [[0, a], [.5, b], [1, dark]]));
+  const o = open * 9;
+  petal([[40, 62], [24, 56, 24, 22, 40, 6], [56, 22, 56, 56, 40, 62]], mid, dark);
+  petal([[40, 63], [14, 58, 14 - o, 28, 22 - o, 9], [36, 17, 45, 28, 45, 42]], light, mid);
+  petal([[40, 63], [66, 58, 66 + o, 28, 58 + o, 9], [44, 17, 35, 28, 35, 42]], mid, mid);
+  petal([[40, 64], [24, 60, 22, 30 + o, 38 - o * .4, 12 + o], [58, 28, 58, 58, 40, 64]], light, mid);
+  for (let i = -5; i <= 5; i++)                       // gulbarg tomirlari
+    curve([40, 62, 40 + i * 5, 52, 39 + i * 4, 30, 38 - o * .3 + i * 1.6, 15 + o + Math.abs(i) * 2.4],
+      i % 2 ? 'rgba(255,240,210,.45)' : 'rgba(80,0,40,.35)', .8);
+  curve([38 - o * .4, 12 + o, 24, 30, 23, 50, 32, 60], 'rgba(255,250,225,.55)', 1);
+  curve([22 - o, 9, 36, 17, 44, 28, 45, 40], 'rgba(255,230,205,.45)', .9);
+  curve([58 + o, 9, 68 + o, 28, 62, 50, 52, 59], 'rgba(255,200,150,.5)', .9);
+  codify(c, 3.5, k, .3, .7);
+  for (const [x, y, r] of [[30, 38, 2.2], [48, 48, 1.6], [22, 128, 2], [62, 126, 1.7]]) {   // shudring
+    g.fillStyle = 'rgba(210,240,255,.55)'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(x - r * .35, y - r * .35, r * .35, 0, TAU); g.fill();
+  }
+  return c;
+}
+
+function leafShape(g, x, y, a, s, color) {
+  g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s);
+  path(g, [[-5, 0], [-2, -3.5, 3, -2.5, 6, 0], [3, 2.8, -2, 3, -5, 0]], color);
+  g.restore();
+}
+
+// Daraxt: tana, shoxlar va minglab barglar
+function treeLayer() {
+  const [c, g] = canvas(W, H);
+  const bark = lin(g, 296, 0, 384, 0, [[0, '#d98a57'], [.12, '#6b3b31'], [.55, '#38221f'], [1, '#1f1416']]);
+  path(g, [[268, 566], [304, 540, 316, 500, 314, 420], [312, 330, 300, 230, 322, 110], [356, 112], [350, 240, 362, 350, 362, 450], [364, 520, 376, 545, 405, 572], [360, 556, 340, 560, 326, 576], [314, 556, 296, 558, 268, 566]], bark);
+  for (let i = 0; i < 420; i++) {                   // po'stloq
+    const x = rnd(312, 356), y = rnd(130, 545);
+    g.strokeStyle = i % 3 ? 'rgba(15,6,8,.55)' : 'rgba(220,135,85,.28)'; g.lineWidth = rnd(.5, 1.8);
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + rnd(-3, 3), y + 8, x + rnd(-2, 2), y + rnd(9, 24)); g.stroke();
+  }
+  const tips = [];
+  function branch(x, y, a, len, w, depth) {
+    const bend = rnd(-.25, .25), ex = x + Math.cos(a + bend) * len, ey = y + Math.sin(a + bend) * len;
+    g.strokeStyle = depth > 2 ? '#3b2422' : '#2c1b1e'; g.lineWidth = w; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * len * .55, y + Math.sin(a) * len * .55, ex, ey); g.stroke();
+    if (depth <= 0) return tips.push([ex, ey]);
+    branch(ex, ey, a - rnd(.25, .7), len * .74, w * .62, depth - 1);
+    branch(ex, ey, a + rnd(.25, .7), len * .74, w * .62, depth - 1);
+    if (depth < 3) tips.push([ex, ey]);
+  }
+  branch(332, 240, -2.55, 76, 17, 4);
+  branch(336, 180, -1.75, 62, 16, 4);
+  branch(345, 230, -.85, 55, 13, 3);
+  branch(352, 330, -.35, 40, 9, 3);
+  // argimchoq bog'langan shox
+  g.strokeStyle = lin(g, 0, 164, 0, 192, [[0, '#c9784e'], [.3, '#5a332b'], [1, '#241619']]);
+  g.lineCap = 'round'; g.lineWidth = 15;
+  g.beginPath(); g.moveTo(334, 214); g.bezierCurveTo(270, 170, 190, 182, 126, 172); g.stroke();
+  g.lineWidth = 7; g.beginPath(); g.moveTo(130, 173); g.quadraticCurveTo(98, 168, 72, 178); g.stroke();
+  tips.push([72, 178], [96, 168], [338, 108], [320, 122], [360, 118], [346, 90], [305, 100], [378, 140]);
+  const colors = ['#4a2a2c', '#7d3b2d', '#b0562c', '#d98532', '#8a7a2c', '#f2b64a'];
+  for (const [tx, ty] of tips) {
+    for (let i = 0; i < 58; i++) {
+      const a = rnd(0, TAU), r = Math.pow(rnd(), .6) * 27, x = tx + Math.cos(a) * r, y = ty + Math.sin(a) * r * .72;
+      const lit = Math.max(0, Math.min(5, Math.floor(2.4 + (SUNX - x) / 190 + (y - ty) / 14 + rnd(-1.6, 1.6))));
+      leafShape(g, x, y, rnd(0, TAU), rnd(.55, 1.05), colors[lit]);
+    }
+  }
+  codify(c, 4.3, K, .4, .9);
+  return c;
+}
+
+let sky, land, tree, tulips, far, skirtTex, heroes, girlTex;
+const girlCv = document.createElement('canvas'), gg = girlCv.getContext('2d');
+function build() {
+  seed = 11;
+  for (const key in masks) delete masks[key];
+  sky = skyLayer(); land = landLayer(); tree = treeLayer();
+  const palette = [['#6e0718', '#d3142f', '#ff6a54'], ['#8a1450', '#e8447f', '#ffabc4'], ['#a5520c', '#f2a414', '#ffe27a'],
+               ['#8c1f0e', '#ee5520', '#ffb065'], ['#3c1457', '#81329c', '#d084d8']];
+  const art = [0, .15, 1].map(open => palette.map(p => tulipSprite(p, open, Math.min(3.2, K))));
+  const all = [];
+  for (let i = 0; i < 1250; i++) {
+    const z = 2.15 + 12.5 * Math.pow(rnd(), 1.25), wx = rnd(-.46, .46) * z;
+    const [x, y, s] = project(wx, -1.6, z);
+    if (y < 463) continue;
+    const clump = Math.floor((Math.sin(wx * 1.3 + z * .55) + 1) * 2 + rnd(0, 1.3)) % 5;
+    const h = s * rnd(.36, .56);
+    all.push({x, y, z, h, art: art[rnd(0, 3) | 0][clump], p: rnd(0, TAU)});
+  }
+  all.sort((a, b) => b.z - a.z);
+  const [fc, fg] = canvas(W, H);                     // uzoqdagilar bir marta chiziladi
+  all.filter(t => t.z >= 6.5).forEach(t => fg.drawImage(t.art, t.x - t.h * .222, t.y - t.h, t.h * .444, t.h));
+  far = fc;
+  tulips = all.filter(t => t.z < 6.5);
+  // oldingi plandagi yirik lolalar: har bir detali ko'rinadi
+  heroes = [[20, 868, 262, 0, 2], [66, 880, 200, 1, 0], [118, 890, 168, 2, 1], [282, 884, 182, 0, 3], [330, 872, 250, 2, 0], [380, 878, 205, 1, 4]]
+    .map(([x, y, h, open, col]) => ({x, y, h, p: rnd(0, TAU), art: tulipSprite(palette[col], [0, .15, 1][open], Math.min(6, K * h / 180))}));
+  girlCv.width = Math.ceil(200 * K); girlCv.height = Math.ceil(230 * K);
+  const [tc, tg] = canvas(200, 230);
+  tg.font = 'bold 6px Menlo, monospace';
+  for (let y = 4; y < 230; y += 4.6) for (let x = 0; x < 200; x += 3.7) {
+    tg.fillStyle = rnd() < .5 ? 'rgba(255,240,230,.8)' : 'rgba(25,5,30,.5)';
+    tg.fillText(CH[rnd(0, CH.length) | 0], x, y);
+  }
+  girlTex = tc;
+  const [sc, sg] = canvas(60, 60);                   // ko'ylak uchun kod naqshi
+  sg.font = 'bold 5px Menlo, monospace';
+  for (let y = 5; y < 60; y += 5) for (let x = 0; x < 60; x += 4) {
+    sg.fillStyle = rnd() < .5 ? 'rgba(255,255,255,.75)' : 'rgba(190,70,120,.35)';
+    sg.fillText(CH[rnd(0, CH.length) | 0], x, y);
+  }
+  skirtTex = sc;
+}
+
+// Orqadan ko'rinayotgan qiz; (0,0) — o'rindiq, 150 birlik = 1 metr
+function girl(g, t, v) {
+  const wind = Math.max(0, v), back = Math.max(0, -v);
+  const flare = wind * 20, flut = k => Math.sin(t * 7 + k) * (1.5 + Math.abs(v) * 4);
+  // oyoqlar (oldinga cho'zilgan, pastdan ko'rinadi)
+  for (const s of [-1, 1]) {
+    path(g, [[s * 9, 2], [s * 26, 2], [s * 23, 34 - wind * 16], [s * 14, 34 - wind * 16]], '#b86f5c');
+    path(g, [[s * 13, 32 - wind * 16], [s * 25, 32 - wind * 16], [s * 27, 45 - wind * 16, s * 11, 46 - wind * 16, s * 13, 32 - wind * 16]], '#5a2036');
+  }
+  path(g, [[-44, 6], [44, 6], [42, 16], [-42, 16]], lin(g, 0, 6, 0, 16, [[0, '#a8683c'], [1, '#3d2118']]));
+  // qo'llar
+  for (const s of [-1, 1]) {
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = lin(g, s * 16, 0, s * 46, 0, [[0, '#c77f68'], [1, '#f0b08a']]);
+    g.lineWidth = 8.5; g.beginPath(); g.moveTo(s * 17, -74); g.quadraticCurveTo(s * 40, -52, s * 42, -66); g.lineTo(s * 40, -86); g.stroke();
+    g.fillStyle = '#e8a583'; g.beginPath(); g.ellipse(s * 40, -88, 6, 7.5, 0, 0, TAU); g.fill();
+  }
+  // ko'ylak
+  const skirt = [[-17, -40], [-28, -22, -40 - flare, -4, -46 - flare, 9 + flut(1)],
+    [-28, 19 + flut(2), -10, 6, 0, 16 + flut(3)], [12, 7, 30, 20 + flut(4), 46 + flare, 9 + flut(5)],
+    [40 + flare, -4, 28, -22, 17, -40]];
+  const bodice = [[-13, -40], [-14, -56, -25, -68, -21, -80], [-8, -86, 8, -86, 21, -80], [25, -68, 14, -56, 13, -40]];
+  const cloth = lin(g, -45, 0, 45, 0, [[0, '#fff2e6'], [.25, '#f7bfd2'], [.65, '#d9749f'], [1, '#8f4574']]);
+  path(g, skirt, cloth); path(g, bodice, cloth);
+  const pattern = g.createPattern(skirtTex, 'repeat');
+  path(g, skirt, pattern); path(g, bodice, pattern);
+  g.strokeStyle = 'rgba(110,30,80,.3)'; g.lineWidth = 2;
+  for (const i of [-2, -1, 1, 2]) { g.beginPath(); g.moveTo(i * 5, -38); g.quadraticCurveTo(i * 9, -16, i * (15 + flare * .4), 8 + flut(i)); g.stroke(); }
+  path(g, [[-14, -45], [14, -45], [15, -37], [-15, -37]], '#a32d62');
+  // lenta
+  for (const s of [-1, 1])
+    path(g, [[0, -42], [s * 14, -30, s * (9 + wind * 22), -12, s * (16 + wind * 28) + flut(s), 3 - wind * 12], [s * (9 + wind * 22), 0 - wind * 12], [s * 5, -18, s * 7, -28, 0, -40]], '#c23a74');
+  // bosh va hilpiragan uzun soch
+  g.fillStyle = '#2a1318'; g.beginPath(); g.ellipse(0, -103, 17, 19, 0, 0, TAU); g.fill();
+  const len = 68 - back * 8 - wind * 6, spread = 1 + wind * 1.5;
+  path(g, [[-15, -108], [-24 * spread, -82, -21 * spread, -62, -17 * spread, -103 + len], [-6, -96 + len, 8, -108 + len, 18 * spread, -103 + len], [21 * spread, -62, 24 * spread, -82, 15, -108]], '#301619');
+  const tones = ['#1c0c12', '#4a2420', '#6e3826', '#2c1216'];
+  for (let i = 0; i < 90; i++) {
+    const u = i / 89 * 2 - 1, edge = Math.abs(u);
+    g.strokeStyle = edge > .86 && u < 0 ? '#e89a55' : tones[i % 4];
+    g.lineWidth = .9;
+    const wave = Math.sin(t * 6 + i * .37) * (2 + wind * 9);
+    g.beginPath(); g.moveTo(u * 9, -119 + edge * edge * 8);
+    g.bezierCurveTo(u * 22, -102, u * 19 * spread + wave * .3, -76, u * 21 * spread + wave, -103 + len + (i * 37 % 13));
+    g.stroke();
+  }
+  // gulchambar
+  for (let i = 0; i < 9; i++) {
+    const a = Math.PI + i / 8 * Math.PI, x = Math.cos(a) * 15.5, y = -108 + Math.sin(a) * 10;
+    g.fillStyle = ['#fff3e0', '#ff7fa8', '#ffd45e'][i % 3];
+    g.beginPath(); g.arc(x, y, 3.8, 0, TAU); g.fill();
+  }
+}
+
+function swing(t) {
+  const w = 1.7, th = .55 * Math.sin(t * w), v = Math.cos(t * w);
+  const L = 3.05, PY = 2.55, Z = 5.2, X = -.29;
+  const sy = PY - L * Math.cos(th), sz = Z + L * Math.sin(th);
+  const [px, py] = project(X, PY, Z), [x, y, s] = project(X, sy, sz);
+  const k = s / 150;
+  for (const side of [-1, 1]) {                    // arqonlar
+    const [ax, ay] = project(X + side * .27, PY, Z), [bx, by] = project(X + side * .27, sy + .02, sz);
+    for (const [wd, col, dx] of [[2.6, '#5b3a24', 0], [1, '#f3cb8a', -.6]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = wd * Math.max(.8, s / 90);
+      ctx.beginPath(); ctx.moveTo(ax + dx, ay); ctx.lineTo(bx + dx, by - 4 * k); ctx.stroke();
+    }
+    ctx.fillStyle = '#8a5a38'; ctx.fillRect(ax - 3, ay - 9, 6, 13);
+  }
+  gg.setTransform(1, 0, 0, 1, 0, 0); gg.globalCompositeOperation = 'source-over'; gg.clearRect(0, 0, girlCv.width, girlCv.height);
+  gg.setTransform(K, 0, 0, K, 100 * K, 165 * K); girl(gg, t, v);
+  gg.setTransform(1, 0, 0, 1, 0, 0); gg.globalCompositeOperation = 'source-atop'; gg.globalAlpha = .5; gg.drawImage(girlTex, 0, 0); gg.globalAlpha = 1;
+  glow(ctx, x, y - 55 * k, 105 * k, 'rgba(255,225,170,.28)', 'rgba(255,190,140,0)');
+  ctx.drawImage(girlCv, x - 100 * k, y - 165 * k, 200 * k, 230 * k);
+}
+
+const leaves = Array.from({length: 34}, (_, i) => ({x: (i * 97) % 390, y: (i * 151) % 620, v: 18 + i % 7 * 4, p: i, s: .7 + i % 4 * .2, petal: i % 3 === 0}));
+
+const rain = Array.from({length: 26}, (_, i) => ({x: 8 + i * 15, y: (i * 137) % 420, v: 14 + i * 7 % 23}));
+function skyEffects(t) {
+  ctx.font = 'bold 7px Menlo, monospace'; ctx.textAlign = 'center';
+  for (const r of rain) {                            // osmondan yog'ayotgan kodlar
+    const head = (r.y + t * r.v) % 430;
+    for (let i = 0; i < 9; i++) {
+      ctx.fillStyle = `rgba(190,215,255,${(1 - i / 9) * .18})`;
+      ctx.fillText(CH[(i * 7 + r.x + (t * 3 | 0)) % CH.length], r.x, head - i * 8);
+    }
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 11; i++) {                     // aylanayotgan quyosh nurlari
+    const a = i / 11 * TAU + t * .05, len = 250 + 60 * Math.sin(t * .7 + i * 2);
+    ctx.fillStyle = lin(ctx, SUNX, SUNY, SUNX + Math.cos(a) * len, SUNY + Math.sin(a) * len, [[0, 'rgba(255,190,110,.2)'], [1, 'rgba(255,150,120,0)']]);
+    path(ctx, [[SUNX, SUNY], [SUNX + Math.cos(a - .06) * len, SUNY + Math.sin(a - .06) * len], [SUNX + Math.cos(a + .06) * len, SUNY + Math.sin(a + .06) * len]]);
+    ctx.fill();
+  }
+  for (const [r, n, sp] of [[30, 34, .35], [44, 46, -.22]])        // quyosh atrofidagi kod halqalari
+    for (let i = 0; i < n; i++) {
+      const a = i / n * TAU + t * sp;
+      ctx.fillStyle = `rgba(255,225,150,${.35 + .35 * Math.sin(t * 3 + i)})`;
+      ctx.fillText(CH[i % CH.length], SUNX + Math.cos(a) * r, SUNY + Math.sin(a) * r + 2);
+    }
+  ctx.globalCompositeOperation = 'source-over';
+  glow(ctx, SUNX, SUNY, 34, 'rgba(255,246,200,1)', 'rgba(255,190,90,0)');
+  ctx.fillStyle = '#fffbe6';
+  for (let y = -18; y <= 18; y += 4.2)
+    for (let x = -18; x <= 18; x += 3.6)
+      if (x * x + y * y < 360) ctx.fillText(CH[Math.abs((x * 7 + y * 3 + (t * 2 | 0)) | 0) % CH.length], SUNX + x, SUNY + y + 2);
+}
+function butterflies(t) {
+  ctx.font = 'bold 5.5px Menlo, monospace';
+  [['#7fe7ff', 80, 560], ['#ffd45e', 290, 620], ['#ff8fd0', 205, 720]].forEach(([color, bx, by], n) => {
+    const x = bx + Math.sin(t * .5 + n * 2) * 55, y = by + Math.sin(t * 1.1 + n) * 28, flap = .25 + .75 * Math.abs(Math.sin(t * 9 + n));
+    ctx.fillStyle = color;
+    for (const side of [-1, 1])
+      for (let i = 0; i < 26; i++) {
+        const a = i / 26 * TAU, r = i % 2 ? 1 : .6;
+        ctx.fillText(CH[i % CH.length], x + side * (7 + Math.cos(a) * 7 * r) * flap, y + Math.sin(a) * 8 * r - (Math.cos(a) > 0 ? 2 : -1));
+      }
+    ctx.fillStyle = '#2a1330'; ctx.fillText('|', x, y); ctx.fillText('|', x, y + 4);
+  });
+}
+
+function frame(ms) {
+  const t = ms / 1000;
+  ctx.setTransform(K, 0, 0, K, ox * K / S, oy * K / S);
+  ctx.drawImage(sky, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';         // quyosh nurlari
+  glow(ctx, SUNX, SUNY, 80 + Math.sin(t * .8) * 8, 'rgba(255,170,80,.22)', 'rgba(255,170,80,0)');
+  ctx.globalCompositeOperation = 'source-over';
+  skyEffects(t);
+  ctx.strokeStyle = '#2b1a3c'; ctx.lineWidth = 1.1;
+  for (let i = 0; i < 5; i++) {
+    const x = ((t * 11 + i * 21) % 520) - 60, y = 255 + (i % 3) * 13 + Math.sin(t + i) * 3, f = Math.sin(t * 5 + i) * 2.6;
+    ctx.beginPath(); ctx.moveTo(x - 5, y - f); ctx.quadraticCurveTo(x - 2, y - 3, x, y); ctx.quadraticCurveTo(x + 2, y - 3, x + 5, y - f); ctx.stroke();
+  }
+  ctx.drawImage(land, 0, 0, W, H);
+  ctx.drawImage(far, 0, 0, W, H);
+  ctx.drawImage(tree, 0, 0, W, H);
+  const gust = Math.sin(t * .6) * .05;
+  const sway = list => { for (const f of list) {
+    ctx.save(); ctx.translate(f.x, f.y);
+    ctx.rotate(gust + Math.sin(t * 1.6 - f.x * .02 + f.p * .25) * .07);
+    ctx.drawImage(f.art, -f.h * .222, -f.h, f.h * .444, f.h);
+    ctx.restore();
+  }};
+  sway(tulips.filter(f => f.z >= 4));
+  swing(t);
+  sway(tulips.filter(f => f.z < 4));
+  sway(heroes);
+  butterflies(t);
+  for (const l of leaves) {
+    const y = 110 + (l.y + t * l.v) % 680, x = ((l.x - t * 7 + Math.sin(t * 1.3 + l.p) * 26) % 420 + 420) % 420 - 15;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(t * 2 + l.p) * 1.4);
+    ctx.font = 'bold 5px Menlo, monospace'; ctx.fillStyle = l.petal ? '#ffb3cc' : ['#ffb04a', '#e8733a', '#ffd86b'][l.p % 3];
+    ['<{=', '{#%=}', '<&$>', '{=}'].forEach((row, i) => ctx.fillText(row, 0, (i - 1.5) * 3 * l.s));
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 26; i++) {                    // havoda oltin zarralar
+    const x = (i * 83 + Math.sin(t * .5 + i) * 30 + 390) % 390, y = 420 + (i * 47) % 300 + Math.cos(t * .7 + i) * 14;
+    glow(ctx, x, y, 4, `rgba(255,215,130,${.25 + .25 * Math.sin(t * 2 + i)})`);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  glow(ctx, W / 2, H + 40, 300, 'rgba(20,8,30,.55)', 'rgba(20,8,30,0)', 150);
+  requestAnimationFrame(frame);
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  S = Math.max(innerWidth / W, innerHeight / H);
+  K = S * dpr; ox = (innerWidth - W * S) / 2; oy = innerHeight - H * S;
+  build();
+}
+resize();
+let timer;
+addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(resize, 200); });
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
